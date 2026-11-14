@@ -25,6 +25,8 @@ import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { cn } from '@/lib/utils'
 
+import { MaidBowIcon, MaidLaceTrim } from './maid-cafe-decor'
+
 interface FooterLink {
   text: string
   href: string
@@ -252,6 +254,7 @@ export function Footer(props: FooterProps) {
     <footer
       className={cn('border-border/40 relative z-10 border-t', props.className)}
     >
+      <MaidLaceTrim position='bottom' showCenterBow />
       <div className='mx-auto max-w-6xl px-6 py-12 md:py-16'>
         <div className='flex flex-col justify-between gap-10 md:flex-row md:gap-16'>
           {/* Brand column */}
@@ -265,6 +268,7 @@ export function Footer(props: FooterProps) {
               <span className='text-sm font-semibold tracking-tight'>
                 {displayName}
               </span>
+              <MaidBowIcon className='size-4' />
             </Link>
             <p className='text-muted-foreground/60 mt-3 max-w-[200px] text-xs leading-relaxed'>
               {t('Powerful API Management Platform')}
@@ -281,7 +285,7 @@ export function Footer(props: FooterProps) {
                   </p>
                   <ul className='space-y-2.5'>
                     {column.links.map((link) => (
-                      <li key={link.href}>
+                      <li key={`${link.text}:${link.href}`}>
                         <FooterLinkItem link={link} />
                       </li>
                     ))}
