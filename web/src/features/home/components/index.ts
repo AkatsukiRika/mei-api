@@ -16,8 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+export { CCSwitchRecommendation } from './sections/cc-switch'
 export { CTA } from './sections/cta'
-export { Features } from './sections/features'
+export { HarnessGuides } from './sections/harness-guides'
 export { Hero } from './sections/hero'
-export { HowItWorks } from './sections/how-it-works'
-export { Stats } from './sections/stats'
