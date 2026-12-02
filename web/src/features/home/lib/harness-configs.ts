@@ -17,11 +17,95 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { SystemStatus } from '@/features/auth/types'
+import type { PricingModel } from '@/features/pricing/types'
 
 const FALLBACK_BASE_URL = 'https://api.example.com'
 const FALLBACK_SITE_NAME = 'New API'
 
 export const API_KEY_PLACEHOLDER = 'sk-your-api-key'
+
+const FALLBACK_OPENCODE_MODELS: Record<string, { name: string }> = {
+  'claude-sonnet-4-6': {
+    name: 'Claude Sonnet 4.6',
+  },
+  'gpt-5.4': {
+    name: 'GPT-5.4',
+  },
+}
+
+const CHAT_ENDPOINT_TYPES = new Set([
+  'openai',
+  'openai-response',
+  'anthropic',
+  'gemini',
+])
+
+const NON_CHAT_ENDPOINT_TYPES = new Set([
+  'image-generation',
+  'embeddings',
+  'jina-rerank',
+  'openai-video',
+  'deepseek-tools-search',
+  'deepseek-tools-fetch',
+])
+
+const NON_CHAT_MODEL_NAME_PATTERN =
+  /(^|[-_/.])(embedding|embeddings|text-embed|rerank|reranker|whisper|tts|moderation|transcribe|dall-e|gpt-image|imagen|flux|midjourney|suno|sora|kling|veo|seedream|jimeng|cogvideo|wanx|sdxl|stable-diffusion)([-_/.]|$|\d)/i
+
+export function isChatPricingModel(model: PricingModel): boolean {
+  const modelName = model.model_name?.trim()
+  if (!modelName) {
+    return false
+  }
+
+  if (
+    Array.isArray(model.billing_plugin_variants) &&
+    model.billing_plugin_variants.length > 0 &&
+    !model.ordinary_pricing
+  ) {
+    return false
+  }
+
+  const endpoints = model.supported_endpoint_types
+  if (Array.isArray(endpoints) && endpoints.length > 0) {
+    if (endpoints.some((ep) => NON_CHAT_ENDPOINT_TYPES.has(ep))) {
+      return false
+    }
+    if (!endpoints.some((ep) => CHAT_ENDPOINT_TYPES.has(ep))) {
+      return false
+    }
+  }
+
+  if (NON_CHAT_MODEL_NAME_PATTERN.test(modelName)) {
+    return false
+  }
+
+  return true
+}
+
+export function extractChatModelIds(
+  models: PricingModel[] | undefined
+): string[] {
+  if (!Array.isArray(models) || models.length === 0) {
+    return []
+  }
+
+  const seen = new Set<string>()
+  const result: string[] = []
+
+  for (const model of models) {
+    if (!isChatPricingModel(model)) {
+      continue
+    }
+    const id = model.model_name.trim()
+    if (!seen.has(id)) {
+      seen.add(id)
+      result.push(id)
+    }
+  }
+
+  return result
+}
 
 function normalizeBaseUrl(rawUrl: string): string {
   return rawUrl
@@ -96,8 +180,21 @@ export function resolveSiteName(status: SystemStatus | null): string {
 
 export function buildOpenCodeJsonConfig(
   baseUrl: string,
-  siteName: string
+  siteName: string,
+  modelIds?: string[]
 ): string {
+  const validModelIds = (modelIds ?? [])
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0)
+
+  const modelsMap: Record<string, { name: string }> =
+    validModelIds.length > 0
+      ? Object.fromEntries(validModelIds.map((id) => [id, { name: id }]))
+      : FALLBACK_OPENCODE_MODELS
+
+  const defaultModelId =
+    validModelIds[0] ?? Object.keys(FALLBACK_OPENCODE_MODELS)[0]
+
   return JSON.stringify(
     {
       $schema: 'https://opencode.ai/config.json',
@@ -109,17 +206,10 @@ export function buildOpenCodeJsonConfig(
             baseURL: `${baseUrl}/v1`,
             apiKey: '{env:NEW_API_KEY}',
           },
-          models: {
-            'claude-sonnet-4-6': {
-              name: 'Claude Sonnet 4.6',
-            },
-            'gpt-5.4': {
-              name: 'GPT-5.4',
-            },
-          },
+          models: modelsMap,
         },
       },
-      model: 'custom/claude-sonnet-4-6',
+      model: `custom/${defaultModelId}`,
     },
     null,
     2
@@ -160,7 +250,6 @@ export function buildCodexTomlConfig(
   siteName: string
 ): string {
   return [
-    'model = "gpt-5.4"',
     'model_provider = "custom"',
     '',
     '[model_providers.custom]',

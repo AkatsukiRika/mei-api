@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { ClaudeCode, Codex, OpenCode } from '@lobehub/icons'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { AlertTriangle, CheckCircle2, Info, Sparkles } from 'lucide-react'
 import { type ReactNode, useMemo } from 'react'
@@ -27,7 +28,10 @@ import { CopyButton } from '@/components/copy-button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { getPricing } from '@/features/pricing/api'
 import { useStatus } from '@/hooks/use-status'
+import { getModuleAccessFromStatus } from '@/lib/nav-modules'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import {
   buildClaudeCodeSettingsConfig,
@@ -36,6 +40,7 @@ import {
   buildCodexTomlConfig,
   buildOpenCodeJsonConfig,
   buildOpenCodeShellSnippet,
+  extractChatModelIds,
   resolveSiteBaseUrl,
   resolveSiteName,
 } from '../../lib/harness-configs'
@@ -78,6 +83,28 @@ export function HarnessGuides(props: HarnessGuidesProps) {
   const baseUrl = useMemo(() => resolveSiteBaseUrl(status), [status])
   const siteName = useMemo(() => resolveSiteName(status), [status])
 
+  const pricingAccess = useMemo(
+    () => getModuleAccessFromStatus(status, 'pricing'),
+    [status]
+  )
+  const canFetchPricing =
+    pricingAccess.enabled &&
+    (!pricingAccess.requireAuth || Boolean(props.isAuthenticated))
+
+  const { data: pricingData } = useQuery({
+    queryKey: ['pricing'],
+    queryFn: async () => requireServerSuccess(await getPricing()),
+    enabled: canFetchPricing,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    meta: { errorToast: false },
+  })
+
+  const enabledChatModelIds = useMemo(
+    () => extractChatModelIds(pricingData?.data),
+    [pricingData?.data]
+  )
+
   const guides = useMemo<HarnessGuideItem[]>(
     () => [
       {
@@ -100,7 +127,7 @@ export function HarnessGuides(props: HarnessGuidesProps) {
           {
             id: 'opencode-step-2',
             text: t(
-              'Set options.baseURL to your site /v1 endpoint and list the model IDs you want from the Pricing page.'
+              'Copy the opencode.json configuration on the right and paste it into your config file (available models are pre-filled for you).'
             ),
           },
           {
@@ -122,7 +149,11 @@ export function HarnessGuides(props: HarnessGuidesProps) {
             label: 'opencode.json',
             filename: '~/.config/opencode/opencode.json',
             language: 'json',
-            code: buildOpenCodeJsonConfig(baseUrl, siteName),
+            code: buildOpenCodeJsonConfig(
+              baseUrl,
+              siteName,
+              enabledChatModelIds
+            ),
           },
           {
             id: 'shell',
@@ -147,7 +178,7 @@ export function HarnessGuides(props: HarnessGuidesProps) {
           {
             id: 'claude-step-1',
             text: t(
-              'Configure ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN in ~/.claude/settings.json (or export them in your shell).'
+              'Copy the settings.json configuration on the right into ~/.claude/settings.json (or use the Shell Env commands), and replace sk-your-api-key with your actual API key.'
             ),
           },
           {
@@ -197,7 +228,7 @@ export function HarnessGuides(props: HarnessGuidesProps) {
           {
             id: 'codex-step-1',
             text: t(
-              'Add the custom provider block to ~/.codex/config.toml with base_url ending in /v1 and wire_api = "responses".'
+              'Copy the config.toml configuration on the right and save it to ~/.codex/config.toml.'
             ),
           },
           {
@@ -231,7 +262,7 @@ export function HarnessGuides(props: HarnessGuidesProps) {
         ],
       },
     ],
-    [baseUrl, siteName, t]
+    [baseUrl, enabledChatModelIds, siteName, t]
   )
 
   return (

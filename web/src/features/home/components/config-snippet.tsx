@@ -67,7 +67,7 @@ export function ConfigSnippet(props: ConfigSnippetProps) {
           <span>{t('Copy')}</span>
         </CopyButton>
       </div>
-      <pre className='overflow-x-auto px-4 py-3.5 font-mono text-xs leading-6 sm:text-[13px]'>
+      <pre className='max-h-96 overflow-auto px-4 py-3.5 font-mono text-xs leading-6 sm:text-[13px]'>
         <code className='text-foreground/90 whitespace-pre select-text'>
           {props.code}
         </code>
