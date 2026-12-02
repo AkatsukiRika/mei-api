@@ -17,12 +17,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AnchorHTMLAttributes, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { getPricing } from '@/features/pricing/api'
+import type { PricingData, PricingModel } from '@/features/pricing/types'
 import { STATUS_QUERY_KEY, type StatusData } from '@/lib/status-query'
 
 import { CCSwitchRecommendation, CTA, HarnessGuides, Hero } from '../components'
@@ -30,6 +38,7 @@ import {
   buildClaudeCodeSettingsConfig,
   buildCodexTomlConfig,
   buildOpenCodeJsonConfig,
+  extractChatModelIds,
   resolveSiteBaseUrl,
   resolveSiteName,
 } from '../lib/harness-configs'
@@ -47,10 +56,44 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }))
 
+vi.mock('@/features/pricing/api', () => ({
+  getPricing: vi.fn(),
+}))
+
+const mockedGetPricing = vi.mocked(getPricing)
+
+function createPricingModel(
+  overrides: Partial<PricingModel> & { model_name: string }
+): PricingModel {
+  return {
+    id: 1,
+    quota_type: 0,
+    model_ratio: 1,
+    completion_ratio: 1,
+    enable_groups: ['default'],
+    supported_endpoint_types: ['openai'],
+    ...overrides,
+  }
+}
+
+function createPricingResponse(models: PricingModel[]): PricingData {
+  return {
+    success: true,
+    data: models,
+    vendors: [],
+    group_ratio: {},
+    usable_group: {},
+    supported_endpoint: {},
+    auto_groups: [],
+  }
+}
+
 let client: QueryClient
 
 beforeEach(() => {
   localStorage.clear()
+  mockedGetPricing.mockReset()
+  mockedGetPricing.mockResolvedValue(createPricingResponse([]))
   client = new QueryClient({
     defaultOptions: { queries: { enabled: false, retry: false } },
   })
@@ -170,10 +213,91 @@ describe('harness config builders', () => {
     expect(claude.env.ANTHROPIC_AUTH_TOKEN).toBe('sk-your-api-key')
 
     const codex = buildCodexTomlConfig(baseUrl, 'Mei "Cafe" API')
+    expect(codex).not.toContain('model = ')
+    expect(codex).toContain('model_provider = "custom"')
     expect(codex).toContain('name = "Mei \\"Cafe\\" API"')
     expect(codex).toContain('base_url = "https://mei.example.com/v1"')
     expect(codex).toContain('wire_api = "responses"')
     expect(codex).toContain('env_key = "NEW_API_KEY"')
+  })
+
+  it('filters out non-chat models and populates opencode.json with the first chat model as default', () => {
+    const enabledModels = [
+      createPricingModel({
+        model_name: 'claude-opus-4-6',
+        supported_endpoint_types: ['anthropic', 'openai'],
+      }),
+      createPricingModel({
+        model_name: 'gpt-5.4-codex',
+        supported_endpoint_types: ['openai-response'],
+      }),
+      createPricingModel({
+        model_name: 'gemini-2.5-pro',
+        supported_endpoint_types: ['gemini', 'openai'],
+      }),
+      createPricingModel({
+        model_name: 'gpt-image-1',
+        supported_endpoint_types: ['image-generation', 'openai'],
+      }),
+      createPricingModel({
+        model_name: 'text-embedding-3-large',
+        supported_endpoint_types: ['openai'],
+      }),
+      createPricingModel({
+        model_name: 'jina-reranker-v2-base-multilingual',
+        supported_endpoint_types: ['jina-rerank'],
+      }),
+      createPricingModel({
+        model_name: 'sora-2',
+        supported_endpoint_types: ['openai-video'],
+      }),
+      createPricingModel({
+        model_name: 'kling-v2',
+        supported_endpoint_types: [],
+        billing_plugin_variants: [
+          {
+            plugin_key: 'kling',
+            plugin_name: 'Kling',
+            billing_expr: '1',
+            billing_usage_schema: {},
+          },
+        ],
+        ordinary_pricing: false,
+      }),
+      createPricingModel({
+        model_name: 'claude-opus-4-6',
+        supported_endpoint_types: ['anthropic'],
+      }),
+    ]
+
+    const chatModelIds = extractChatModelIds(enabledModels)
+    expect(chatModelIds).toEqual([
+      'claude-opus-4-6',
+      'gpt-5.4-codex',
+      'gemini-2.5-pro',
+    ])
+
+    const opencode = JSON.parse(
+      buildOpenCodeJsonConfig(
+        'https://mei.example.com',
+        'Mei API',
+        chatModelIds
+      )
+    ) as {
+      model: string
+      provider: {
+        custom: {
+          models: Record<string, { name: string }>
+        }
+      }
+    }
+
+    expect(opencode.model).toBe('custom/claude-opus-4-6')
+    expect(Object.keys(opencode.provider.custom.models)).toEqual([
+      'claude-opus-4-6',
+      'gpt-5.4-codex',
+      'gemini-2.5-pro',
+    ])
   })
 })
 
@@ -336,6 +460,62 @@ describe('home page harness guides layout and interactions', () => {
     expect(screen.getByRole('link', { name: 'View Pricing' })).toHaveAttribute(
       'href',
       '/pricing'
+    )
+  })
+
+  it('loads enabled chat models from /api/pricing into the scrollable OpenCode snippet', async () => {
+    mockedGetPricing.mockResolvedValue(
+      createPricingResponse([
+        createPricingModel({
+          model_name: 'deepseek-r1',
+          supported_endpoint_types: ['openai'],
+        }),
+        createPricingModel({
+          model_name: 'claude-sonnet-4-5',
+          supported_endpoint_types: ['anthropic', 'openai'],
+        }),
+        createPricingModel({
+          model_name: 'dall-e-3',
+          supported_endpoint_types: ['image-generation', 'openai'],
+        }),
+      ])
+    )
+
+    const { container } = renderHomeSections({
+      status: {
+        server_address: 'https://mei.example.com',
+        system_name: 'Mei API',
+      },
+      isAuthenticated: false,
+    })
+
+    const opencodeSection = container.querySelector('#opencode') as HTMLElement
+    await waitFor(() => {
+      expect(opencodeSection).toHaveTextContent('"model": "custom/deepseek-r1"')
+    })
+    expect(opencodeSection).toHaveTextContent('"claude-sonnet-4-5"')
+    expect(opencodeSection).not.toHaveTextContent('"dall-e-3"')
+
+    const pre = opencodeSection.querySelector('pre')
+    expect(pre).toHaveClass('max-h-96', 'overflow-auto')
+  })
+
+  it('falls back to placeholder models without requesting /api/pricing when pricing requires auth for guests', () => {
+    const { container } = renderHomeSections({
+      status: {
+        server_address: 'https://mei.example.com',
+        system_name: 'Mei API',
+        HeaderNavModules: JSON.stringify({
+          pricing: { enabled: true, requireAuth: true },
+        }),
+      },
+      isAuthenticated: false,
+    })
+
+    expect(mockedGetPricing).not.toHaveBeenCalled()
+    const opencodeSection = container.querySelector('#opencode') as HTMLElement
+    expect(opencodeSection).toHaveTextContent(
+      '"model": "custom/claude-sonnet-4-6"'
     )
   })
 })
