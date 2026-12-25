@@ -1301,6 +1301,7 @@
     "Chosen models": "Chosen models",
     "Clamped to": "Clamped to",
     "Claude": "Claude",
+    "Claude and Gemini use their native APIs. Other models use the OpenAI-compatible API.": "Claude and Gemini use their native APIs. Other models use the OpenAI-compatible API.",
     "Claude cache write (1h) price": "Claude cache write (1h) price",
     "Claude CLI Header Passthrough": "Claude CLI Header Passthrough",
     "Claude only": "Claude only",

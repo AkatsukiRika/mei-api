@@ -17,20 +17,46 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { SystemStatus } from '@/features/auth/types'
-import type { PricingModel } from '@/features/pricing/types'
+import type { PricingData, PricingModel } from '@/features/pricing/types'
+
+import { type OpenCodeLimit, resolveOpenCodeLimit } from './opencode-limits'
 
 const FALLBACK_BASE_URL = 'https://api.example.com'
 const FALLBACK_SITE_NAME = 'New API'
 
 export const API_KEY_PLACEHOLDER = 'sk-your-api-key'
 
-const FALLBACK_OPENCODE_MODELS: Record<string, { name: string }> = {
-  'claude-sonnet-4-6': {
-    name: 'Claude Sonnet 4.6',
+type OpenCodeModel = Pick<
+  PricingModel,
+  | 'model_name'
+  | 'vendor_name'
+  | 'vendor_id'
+  | 'context_length'
+  | 'max_output_tokens'
+>
+
+const FALLBACK_OPENCODE_MODELS: OpenCodeModel[] = [
+  { model_name: 'claude-sonnet-4-6' },
+  { model_name: 'gpt-5.4' },
+]
+
+const OPENCODE_PROVIDERS = {
+  'custom-anthropic': {
+    npm: '@ai-sdk/anthropic',
+    suffix: 'Anthropic',
+    path: '/v1',
   },
-  'gpt-5.4': {
-    name: 'GPT-5.4',
-  },
+  'custom-google': { npm: '@ai-sdk/google', suffix: 'Google', path: '/v1beta' },
+  custom: { npm: '@ai-sdk/openai-compatible', suffix: '', path: '/v1' },
+}
+
+type OpenCodeProvider = keyof typeof OPENCODE_PROVIDERS
+
+interface OpenCodeProviderConfig {
+  npm: string
+  name: string
+  options: { baseURL: string; apiKey: string }
+  models: Record<string, { name: string; limit: OpenCodeLimit }>
 }
 
 const CHAT_ENDPOINT_TYPES = new Set([
@@ -81,30 +107,6 @@ export function isChatPricingModel(model: PricingModel): boolean {
   }
 
   return true
-}
-
-export function extractChatModelIds(
-  models: PricingModel[] | undefined
-): string[] {
-  if (!Array.isArray(models) || models.length === 0) {
-    return []
-  }
-
-  const seen = new Set<string>()
-  const result: string[] = []
-
-  for (const model of models) {
-    if (!isChatPricingModel(model)) {
-      continue
-    }
-    const id = model.model_name.trim()
-    if (!seen.has(id)) {
-      seen.add(id)
-      result.push(id)
-    }
-  }
-
-  return result
 }
 
 function normalizeBaseUrl(rawUrl: string): string {
@@ -181,35 +183,57 @@ export function resolveSiteName(status: SystemStatus | null): string {
 export function buildOpenCodeJsonConfig(
   baseUrl: string,
   siteName: string,
-  modelIds?: string[]
+  pricing?: PricingData
 ): string {
-  const validModelIds = (modelIds ?? [])
-    .map((id) => id.trim())
-    .filter((id) => id.length > 0)
+  const models = Array.isArray(pricing?.data)
+    ? pricing.data.filter(isChatPricingModel)
+    : []
+  const vendors = new Map(
+    pricing?.vendors?.map((vendor) => [vendor.id, vendor.name])
+  )
+  const seen = new Set<string>()
+  const provider: Partial<Record<OpenCodeProvider, OpenCodeProviderConfig>> = {}
+  let defaultModel = ''
 
-  const modelsMap: Record<string, { name: string }> =
-    validModelIds.length > 0
-      ? Object.fromEntries(validModelIds.map((id) => [id, { name: id }]))
-      : FALLBACK_OPENCODE_MODELS
+  for (const model of models.length ? models : FALLBACK_OPENCODE_MODELS) {
+    const id = model.model_name.trim()
+    if (seen.has(id)) continue
+    seen.add(id)
 
-  const defaultModelId =
-    validModelIds[0] ?? Object.keys(FALLBACK_OPENCODE_MODELS)[0]
+    const name = id
+      .slice(id.lastIndexOf('/') + 1)
+      .toLowerCase()
+      .replace(/^(anthropic|google)\./, '')
+    const vendorName =
+      model.vendor_name ||
+      (model.vendor_id != null ? vendors.get(model.vendor_id) : undefined)
+    const vendor = vendorName?.trim().toLowerCase()
+    let key: OpenCodeProvider = 'custom'
+    if (vendor === 'anthropic' || name.startsWith('claude-')) {
+      key = 'custom-anthropic'
+    } else if (vendor === 'google' || name.startsWith('gemini-')) {
+      key = 'custom-google'
+    }
+
+    const spec = OPENCODE_PROVIDERS[key]
+    const group = (provider[key] ??= {
+      npm: spec.npm,
+      name: spec.suffix ? `${siteName} (${spec.suffix})` : siteName,
+      options: {
+        baseURL: `${baseUrl}${spec.path}`,
+        apiKey: '{env:NEW_API_KEY}',
+      },
+      models: Object.create(null),
+    })
+    group.models[id] = { name: id, limit: resolveOpenCodeLimit(model, name) }
+    defaultModel ||= `${key}/${id}`
+  }
 
   return JSON.stringify(
     {
       $schema: 'https://opencode.ai/config.json',
-      provider: {
-        custom: {
-          npm: '@ai-sdk/openai-compatible',
-          name: siteName,
-          options: {
-            baseURL: `${baseUrl}/v1`,
-            apiKey: '{env:NEW_API_KEY}',
-          },
-          models: modelsMap,
-        },
-      },
-      model: `custom/${defaultModelId}`,
+      provider,
+      model: defaultModel,
     },
     null,
     2

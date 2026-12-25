@@ -40,7 +40,6 @@ import {
   buildCodexTomlConfig,
   buildOpenCodeJsonConfig,
   buildOpenCodeShellSnippet,
-  extractChatModelIds,
   resolveSiteBaseUrl,
   resolveSiteName,
 } from '../../lib/harness-configs'
@@ -100,21 +99,16 @@ export function HarnessGuides(props: HarnessGuidesProps) {
     meta: { errorToast: false },
   })
 
-  const enabledChatModelIds = useMemo(
-    () => extractChatModelIds(pricingData?.data),
-    [pricingData?.data]
-  )
-
   const guides = useMemo<HarnessGuideItem[]>(
     () => [
       {
         id: 'opencode',
         stepNumber: '01',
         name: 'OpenCode',
-        protocol: t('OpenAI Compatible'),
-        endpoint: `${baseUrl}/v1`,
+        protocol: t('Multi-protocol Compatible'),
+        endpoint: baseUrl,
         summary: t(
-          'Add this site as a custom OpenAI-compatible provider in opencode.json, then switch models directly inside the OpenCode TUI.'
+          'Claude and Gemini use their native APIs. Other models use the OpenAI-compatible API.'
         ),
         icon: <OpenCode size={22} className='text-foreground shrink-0' />,
         steps: [
@@ -149,11 +143,7 @@ export function HarnessGuides(props: HarnessGuidesProps) {
             label: 'opencode.json',
             filename: '~/.config/opencode/opencode.json',
             language: 'json',
-            code: buildOpenCodeJsonConfig(
-              baseUrl,
-              siteName,
-              enabledChatModelIds
-            ),
+            code: buildOpenCodeJsonConfig(baseUrl, siteName, pricingData),
           },
           {
             id: 'shell',
@@ -262,7 +252,7 @@ export function HarnessGuides(props: HarnessGuidesProps) {
         ],
       },
     ],
-    [baseUrl, enabledChatModelIds, siteName, t]
+    [baseUrl, pricingData, siteName, t]
   )
 
   return (

@@ -38,7 +38,6 @@ import {
   buildClaudeCodeSettingsConfig,
   buildCodexTomlConfig,
   buildOpenCodeJsonConfig,
-  extractChatModelIds,
   resolveSiteBaseUrl,
   resolveSiteName,
 } from '../lib/harness-configs'
@@ -270,34 +269,114 @@ describe('harness config builders', () => {
       }),
     ]
 
-    const chatModelIds = extractChatModelIds(enabledModels)
-    expect(chatModelIds).toEqual([
-      'claude-opus-4-6',
-      'gpt-5.4-codex',
-      'gemini-2.5-pro',
-    ])
-
     const opencode = JSON.parse(
       buildOpenCodeJsonConfig(
         'https://mei.example.com',
         'Mei API',
-        chatModelIds
+        createPricingResponse(enabledModels)
       )
-    ) as {
-      model: string
-      provider: {
-        custom: {
-          models: Record<string, { name: string }>
-        }
-      }
-    }
-
-    expect(opencode.model).toBe('custom/claude-opus-4-6')
-    expect(Object.keys(opencode.provider.custom.models)).toEqual([
+    )
+    expect(opencode.model).toBe('custom-anthropic/claude-opus-4-6')
+    expect(opencode.provider['custom-anthropic']).toMatchObject({
+      npm: '@ai-sdk/anthropic',
+      options: {
+        baseURL: 'https://mei.example.com/v1',
+        apiKey: '{env:NEW_API_KEY}',
+      },
+    })
+    expect(opencode.provider['custom-google']).toMatchObject({
+      npm: '@ai-sdk/google',
+      options: {
+        baseURL: 'https://mei.example.com/v1beta',
+        apiKey: '{env:NEW_API_KEY}',
+      },
+    })
+    expect(Object.keys(opencode.provider['custom-anthropic'].models)).toEqual([
       'claude-opus-4-6',
-      'gpt-5.4-codex',
+    ])
+    expect(Object.keys(opencode.provider['custom-google'].models)).toEqual([
       'gemini-2.5-pro',
     ])
+    expect(Object.keys(opencode.provider.custom.models)).toEqual([
+      'gpt-5.4-codex',
+    ])
+  })
+
+  it('uses catalog limits before presets and preserves the ID of a vendor alias', () => {
+    const pricing = createPricingResponse([
+      createPricingModel({
+        model_name: ' neon-alias ',
+        vendor_id: -6,
+        context_length: 64000,
+        max_output_tokens: 4000,
+      }),
+      createPricingModel({ model_name: 'neon-alias' }),
+      createPricingModel({
+        model_name: 'gemini-4-carbon',
+        max_output_tokens: 32768,
+      }),
+      createPricingModel({
+        model_name: 'google/gemini-4-neon',
+        context_length: -1,
+        max_output_tokens: 0,
+      }),
+    ])
+    pricing.vendors = [{ id: -6, name: 'Google' }]
+    const config = JSON.parse(
+      buildOpenCodeJsonConfig('https://mei.example.com', 'Mei API', pricing)
+    )
+    expect(config.model).toBe('custom-google/neon-alias')
+    expect(Object.keys(config.provider)).toEqual(['custom-google'])
+    const models = config.provider['custom-google'].models
+    expect(models['neon-alias'].limit).toEqual({
+      context: 64000,
+      input: 64000,
+      output: 4000,
+    })
+    expect(models['gemini-4-carbon'].limit).toMatchObject({
+      context: 1048576,
+      output: 32768,
+    })
+    expect(models['google/gemini-4-neon'].limit).toEqual({
+      context: 1048576,
+      input: 1048576,
+      output: 65536,
+    })
+  })
+
+  it('keeps third-party models on Chat Completions even when they accept other protocols', () => {
+    const pricing = createPricingResponse([
+      createPricingModel({
+        model_name: 'deepseek-v4.1-flash',
+        supported_endpoint_types: ['openai', 'anthropic'],
+      }),
+      createPricingModel({ model_name: 'kimi-k3.2-flash' }),
+      createPricingModel({ model_name: 'gpt-6.3-astra' }),
+      createPricingModel({ model_name: 'unknown', context_length: 4096 }),
+    ])
+    const config = JSON.parse(
+      buildOpenCodeJsonConfig('https://mei.example.com', 'Mei API', pricing)
+    )
+    expect(Object.keys(config.provider)).toEqual(['custom'])
+    const models = config.provider.custom.models
+    expect(models['deepseek-v4.1-flash'].limit).toMatchObject({
+      context: 1000000,
+      output: 384000,
+    })
+    expect(models['kimi-k3.2-flash'].limit).toMatchObject({
+      context: 1048576,
+      output: 1048576,
+    })
+    expect(models['gpt-6.3-astra'].limit).toEqual({
+      context: 1050000,
+      input: 922000,
+      output: 128000,
+    })
+    expect(models.unknown.limit).toEqual({
+      context: 4096,
+      input: 4096,
+      output: 4096,
+    })
   })
 })
 
@@ -464,10 +543,14 @@ describe('home page harness guides layout and interactions', () => {
   })
 
   it('loads enabled chat models from /api/pricing into the scrollable OpenCode snippet', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText')
     mockedGetPricing.mockResolvedValue(
       createPricingResponse([
         createPricingModel({
           model_name: 'deepseek-r1',
+          context_length: 131072,
+          max_output_tokens: 16384,
           supported_endpoint_types: ['openai'],
         }),
         createPricingModel({
@@ -494,10 +577,19 @@ describe('home page harness guides layout and interactions', () => {
       expect(opencodeSection).toHaveTextContent('"model": "custom/deepseek-r1"')
     })
     expect(opencodeSection).toHaveTextContent('"claude-sonnet-4-5"')
+    expect(opencodeSection).toHaveTextContent('@ai-sdk/anthropic')
+    expect(opencodeSection).toHaveTextContent('"context": 131072')
+    expect(opencodeSection).toHaveTextContent('"output": 16384')
     expect(opencodeSection).not.toHaveTextContent('"dall-e-3"')
 
     const pre = opencodeSection.querySelector('pre')
     expect(pre).toHaveClass('max-h-96', 'overflow-auto')
+    await user.click(
+      within(opencodeSection).getByRole('button', {
+        name: /Copy .*opencode\.json$/,
+      })
+    )
+    expect(writeText).toHaveBeenCalledWith(pre?.textContent)
   })
 
   it('falls back to placeholder models without requesting /api/pricing when pricing requires auth for guests', () => {
@@ -515,7 +607,7 @@ describe('home page harness guides layout and interactions', () => {
     expect(mockedGetPricing).not.toHaveBeenCalled()
     const opencodeSection = container.querySelector('#opencode') as HTMLElement
     expect(opencodeSection).toHaveTextContent(
-      '"model": "custom/claude-sonnet-4-6"'
+      '"model": "custom-anthropic/claude-sonnet-4-6"'
     )
   })
 })

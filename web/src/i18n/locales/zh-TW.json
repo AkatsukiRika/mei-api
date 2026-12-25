@@ -1301,6 +1301,7 @@
     "Chosen models": "指定模型",
     "Clamped to": "限制為",
     "Claude": "Claude",
+    "Claude and Gemini use their native APIs. Other models use the OpenAI-compatible API.": "Claude 和 Gemini 使用各自的原生 API，其他模型使用 OpenAI 相容 API。",
     "Claude cache write (1h) price": "Claude 快取寫入單價（1 小時）",
     "Claude CLI Header Passthrough": "Claude CLI 請求頭透傳",
     "Claude only": "僅 Claude",

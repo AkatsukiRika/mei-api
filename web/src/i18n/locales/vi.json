@@ -1301,6 +1301,7 @@
     "Chosen models": "Mô hình được chọn",
     "Clamped to": "Giới hạn thành",
     "Claude": "Claude",
+    "Claude and Gemini use their native APIs. Other models use the OpenAI-compatible API.": "Claude và Gemini dùng API gốc tương ứng. Các mô hình khác dùng API tương thích với OpenAI.",
     "Claude cache write (1h) price": "Đơn giá ghi bộ nhớ đệm Claude (1 giờ)",
     "Claude CLI Header Passthrough": "Chuyển tiếp header Claude CLI",
     "Claude only": "Chỉ Claude",

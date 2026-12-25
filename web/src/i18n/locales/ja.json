@@ -1301,6 +1301,7 @@
     "Chosen models": "指定したモデル",
     "Clamped to": "制限後の値",
     "Claude": "Claude",
+    "Claude and Gemini use their native APIs. Other models use the OpenAI-compatible API.": "Claude と Gemini はそれぞれのネイティブ API を使用します。他のモデルは OpenAI 互換 API を使用します。",
     "Claude cache write (1h) price": "Claude キャッシュ書き込み単価（1時間）",
     "Claude CLI Header Passthrough": "Claude CLI ヘッダーパススルー",
     "Claude only": "Claude のみ",

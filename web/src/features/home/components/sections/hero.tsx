@@ -85,8 +85,8 @@ export function Hero(props: HeroProps) {
     {
       id: 'opencode',
       name: 'OpenCode',
-      protocol: t('OpenAI Compatible'),
-      endpoint: `${baseUrl}/v1`,
+      protocol: t('Multi-protocol Compatible'),
+      endpoint: baseUrl,
       icon: <OpenCode size={20} className='text-foreground shrink-0' />,
       href: '#opencode',
     },
